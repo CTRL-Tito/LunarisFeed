@@ -1,0 +1,29 @@
+{
+  "name": "lunaris-feed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "build": "npm run check && vite build",
+    "tauri": "tauri",
+    "format": "prettier --plugin prettier-plugin-svelte --write src"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^5",
+    "@fontsource-variable/newsreader": "^5",
+    "@lucide/svelte": "^0.577.0",
+    "@tauri-apps/api": "^2",
+    "svelte": "^5"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6",
+    "@tauri-apps/cli": "^2",
+    "svelte-check": "^4",
+    "typescript": "^5",
+    "vite": "^7",
+    "prettier": "^3",
+    "prettier-plugin-svelte": "^3"
+  }
+}
