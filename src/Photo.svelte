@@ -1,5 +1,19 @@
-<script lang="ts">
+<script context="module" lang="ts">
   import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+  // Several visible episodes can share the same podcast artwork.
+  const pending = new Map<string, Promise<string>>();
+  function imagePath(url: string) {
+    const active = pending.get(url);
+    if (active) return active;
+    const request = invoke<string>("image", { url }).finally(() => {
+      pending.delete(url);
+    });
+    pending.set(url, request);
+    return request;
+  }
+</script>
+
+<script lang="ts">
   export let url: string;
   let src = "",
     failed = false,
@@ -13,7 +27,7 @@
         visible = entries[entries.length - 1].isIntersecting;
         if (visible && !requested) {
           requested = true;
-          invoke<string>("image", { url: link })
+          imagePath(link)
             .then((path) => {
               if (alive) src = convertFileSrc(path);
             })

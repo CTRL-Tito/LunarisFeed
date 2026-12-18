@@ -173,14 +173,16 @@ async fn fetch(state: &App, link: &str) -> Result<Vec<Block>> {
 }
 #[tauri::command]
 pub async fn read(state: State<'_, App>, id: i64) -> Result<(Vec<Block>, bool)> {
-    let (link, data, full): (String, String, bool) = state.db()?.query_row(
-        "SELECT link,blocks,full FROM articles WHERE id=?",
-        [id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
+    let (link, data, full, audio, media): (String, String, bool, String, String) =
+        state.db()?.query_row(
+            "SELECT link,blocks,full,audio,media FROM articles WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )?;
     let original: Vec<Block> = serde_json::from_str(&data)?;
-    if !full && !link.is_empty() {
-        if let Ok(parsed) = fetch(&state, &link).await {
+    let podcast = !audio.is_empty() || crate::audio::mime(&media, "").is_some();
+    if !full && !link.is_empty() && !podcast {
+        if let Ok(parsed) = fetch(&state, &net::article_link(&link)).await {
             let body = plain(&parsed);
             if body.len() > 120 && body.len() >= plain(&original).len() * 2 / 3 {
                 let mut c = state.db()?;

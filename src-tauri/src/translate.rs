@@ -56,7 +56,11 @@ async fn batch(
             .header("X-Goog-Api-Key", key)
             .json(&json!({"q":text,"target":p.language,"format":"text"}))
     };
-    let res = req.send().await.map_err(|_| "network")?;
+    let res = req
+        .timeout(std::time::Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|_| "network")?;
     if !res.status().is_success() {
         return Err("translation".into());
     }

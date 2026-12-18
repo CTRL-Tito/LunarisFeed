@@ -35,13 +35,33 @@
     Newspaper,
     ArrowUp,
     LoaderCircle,
+    Play,
+    Pause,
+    Link2,
+    AudioLines,
   } from "@lucide/svelte";
-  import { type Library, type Article, change, empty, errorKey } from "./model";
+  import {
+    type Library,
+    type Article,
+    change,
+    empty,
+    errorKey,
+    copyLink,
+  } from "./model";
+  import Player from "./Player.svelte";
+  import { sidebarDrag, type SidebarMove } from "./sidebarDrag";
+  let player: Player;
+  let playingId = 0;
+  function play(a: Article) {
+    player.toggle(a);
+    if (!a.seen) void mark(a, "item");
+  }
   import { t, language } from "./i18n";
   import Preferences from "./Preferences.svelte";
   import Editor from "./Editor.svelte";
   import Photo from "./Photo.svelte";
   import Reader from "./Reader.svelte";
+  import { checkUpdate, offer, dismissed } from "./updates";
   const win = getCurrentWindow();
   let lib: Library = empty,
     view = "home",
@@ -85,6 +105,18 @@
   ] as const;
   $: prefs = lib.prefs;
   $: dark = prefs.dark;
+  $: autoCheck = ready && prefs.auto_updates;
+  let updateTimer: ReturnType<typeof setTimeout>;
+  function scheduleUpdates(enabled: boolean) {
+    clearTimeout(updateTimer);
+    if (!enabled) return;
+    function run() {
+      void checkUpdate(false);
+      updateTimer = setTimeout(run, 86400000);
+    }
+    updateTimer = setTimeout(run, 1500);
+  }
+  $: scheduleUpdates(autoCheck);
   $: total = lib.feeds.reduce((n, f) => n + f.unread, 0);
   $: title = query.trim()
     ? $t("results")
@@ -166,7 +198,29 @@
     await info();
     if (!item && view !== "settings") await load();
   }
+  let categoryChanged = false;
+  async function moveInSidebar(move: SidebarMove) {
+    const previous =
+      move.type === "move_feed"
+        ? lib.feeds.find((f) => f.id === move.id)?.category
+        : null;
+    try {
+      await change(move);
+      if (move.type === "move_feed") {
+        const destination = move.category ?? 0;
+        closed = closed.filter((n) => n !== destination);
+        if (view === "category" && (id === previous || id === destination)) {
+          if (item) categoryChanged = true;
+          else await load();
+        }
+      }
+      await info();
+    } catch (e) {
+      fail(e);
+    }
+  }
   function go(next: string, n = 0) {
+    categoryChanged = false;
     clearTimeout(debounce);
     item = null;
     view = next;
@@ -258,6 +312,11 @@
   }
   async function back() {
     item = null;
+    if (categoryChanged && view === "category") {
+      categoryChanged = false;
+      await load();
+      return;
+    }
     if (view === "unread" || view === "saved") await load(offset);
     await tick();
     scroll.scrollTop = scrollY;
@@ -300,15 +359,12 @@
   onMount(() => {
     const events = [
       listen("closing", closeApp),
+      listen("articles-added", () => {
+        if (!item && view !== "settings" && scroll.scrollTop < 100) void load();
+      }),
       listen<boolean>("refreshing", (e) => {
         busy = e.payload;
-        if (!busy)
-          void info()
-            .then(() => {
-              if (!item && view !== "settings" && scroll.scrollTop < 100)
-                void load();
-            })
-            .catch(fail);
+        if (!busy) void info().catch(fail);
       }),
     ];
     void reload().catch(fail);
@@ -319,6 +375,7 @@
     }, 30000);
     return () => {
       clearInterval(clock);
+      clearTimeout(updateTimer);
       events.forEach((p) => p.then((f) => f()));
     };
   });
@@ -328,11 +385,7 @@
 <div class="shell" class:dark class:compact>
   <header>
     <div class="brand" data-tauri-drag-region>
-      <svg viewBox="0 0 34 34" aria-hidden="true"
-        ><path d="M20 2A15 15 0 1 0 32 22 13 13 0 0 1 20 2Z" /><path
-          d="M25 3Q25 10 32 10 25 10 25 17 25 10 18 10 25 10 25 3Z"
-        /></svg
-      >Lunaris<span>Feed</span>
+      <i aria-hidden="true"></i>Lunaris<span>Feed</span>
     </div>
     <button title={$t("sidebar")} on:click={() => (compact = !compact)}
       ><PanelLeft /></button
@@ -363,7 +416,7 @@
       ><button title={$t("close")} on:click={closeApp}><X /></button>
     </div>
   </header>
-  <aside>
+  <aside use:sidebarDrag={moveInSidebar}>
     <nav>
       {#each tabs as tab}
         <button
@@ -387,65 +440,81 @@
           on:click={() => edit("category")}
           ><Folder />{$t("newCategory")}</button
         >{/if}
-      {#each groups as group}
+      {#each groups as group (group.id)}
         {#if group.id || group.feeds.length}
-          <div
-            class="tree"
-            class:active={view === "category" && id === group.id}
-          >
-            <button
-              title={group.name}
-              on:click={() =>
-                (closed = closed.includes(group.id)
-                  ? closed.filter((n) => n !== group.id)
-                  : [...closed, group.id])}
-              ><ChevronRight
-                class={closed.includes(group.id) ? "" : "expanded"}
-              /></button
+          <div class="categoryGroup" data-group={group.id}>
+            <div
+              class="tree"
+              class:active={view === "category" && id === group.id}
             >
-            <button
-              class="name"
-              on:click={() =>
-                group.id
-                  ? go("category", group.id)
-                  : (closed = closed.includes(0)
-                      ? closed.filter((n) => n !== 0)
-                      : [...closed, 0])}
-              ><Folder /><span>{group.name}</span>{#if group.notify}<Bell
-                />{/if}</button
-            >
-            {#if group.id}<button
-                title={$t("editCategory")}
-                on:click={() => edit("category", group.id)}><Ellipsis /></button
-              >{/if}
-          </div>
-          {#if !closed.includes(group.id)}
-            {#each group.feeds as feed}
-              <div
-                class="tree child"
-                class:active={view === "feed" && id === feed.id}
+              <button
+                title={group.name}
+                on:click={() =>
+                  (closed = closed.includes(group.id)
+                    ? closed.filter((n) => n !== group.id)
+                    : [...closed, group.id])}
+                ><ChevronRight
+                  class={closed.includes(group.id) ? "" : "expanded"}
+                /></button
               >
-                <button
-                  class="name"
-                  title={feed.failed ? $t("failed") : feed.name}
-                  on:click={() => go("feed", feed.id)}
-                  >{#if feed.failed}<TriangleAlert
-                    />{:else if feed.favorite}<Star />{:else}<Rss />{/if}<span
-                    >{feed.name}</span
-                  >{#if feed.unread}<span class="count">{feed.unread}</span
-                    >{/if}</button
+              <button
+                class="name"
+                data-move={group.id ? "category" : undefined}
+                title={group.id
+                  ? group.name + " · " + $t("dragCategory")
+                  : group.name}
+                on:click={() =>
+                  group.id
+                    ? go("category", group.id)
+                    : (closed = closed.includes(0)
+                        ? closed.filter((n) => n !== 0)
+                        : [...closed, 0])}
+                ><Folder /><span>{group.name}</span>{#if group.notify}<Bell
+                  />{/if}</button
+              >
+              {#if group.id}<button
+                  title={$t("editCategory")}
+                  on:click={() => edit("category", group.id)}
+                  ><Ellipsis /></button
+                >{/if}
+            </div>
+            {#if !closed.includes(group.id)}
+              {#each group.feeds as feed (feed.id)}
+                <div
+                  class="tree child"
+                  class:active={view === "feed" && id === feed.id}
                 >
-                <button
-                  title={$t("editFeed")}
-                  on:click={() => edit("feed", feed.id)}><Ellipsis /></button
-                >
-              </div>
-            {/each}
-          {/if}
+                  <button
+                    class="name"
+                    data-move="feed"
+                    data-feed={feed.id}
+                    title={feed.failed
+                      ? feed.name + " · " + $t(feed.failure || "failed")
+                      : feed.name + " · " + $t("dragFeed")}
+                    on:click={() => go("feed", feed.id)}
+                    >{#if feed.favorite}<Star />{:else}<Rss />{/if}<span
+                      >{feed.name}</span
+                    >{#if feed.unread}<span class="count">{feed.unread}</span
+                      >{/if}</button
+                  >
+                  <button
+                    class:broken={feed.failed}
+                    title={feed.failed
+                      ? $t(feed.failure || "failed") + " · " + $t("repair")
+                      : $t("editFeed")}
+                    on:click={() => edit("feed", feed.id)}
+                    >{#if feed.failed}<TriangleAlert />{:else}<Ellipsis
+                      />{/if}</button
+                  >
+                </div>
+              {/each}
+            {/if}
+          </div>
         {/if}
       {/each}
     </div>
     <div class="foot">
+      <div class="unassign" data-group="0"><Folder />{$t("unassign")}</div>
       <button class="add" on:click={() => edit("feed")}
         ><Plus />{$t("add")}</button
       >
@@ -456,7 +525,15 @@
   </aside>
   <main bind:this={scroll} on:scroll={onScroll}>
     {#if item}
-      <Reader {item} {mark} {back} {message} />
+      <Reader
+        {item}
+        {mark}
+        {back}
+        {message}
+        {play}
+        {playingId}
+        pause={() => player.pause()}
+      />
     {:else if view === "settings"}
       <Preferences
         {prefs}
@@ -609,13 +686,25 @@
                       isToday(a, now)
                         ? { timeStyle: "short" }
                         : { month: "short", day: "numeric" },
-                    )}{#if a.favorite}<Star />{/if}</span
+                    )}{#if a.favorite}<Star />{/if}{#if a.audio}<AudioLines />
+                      {$t("podcast")}{/if}</span
                   >
                   <span class="headline">{a.title}</span>
                   {#if a.snippet}<span class="desc">{a.snippet}</span>{/if}
                 </span>
               </button>
               <div class="tools">
+                {#if a.audio}
+                  <button
+                    class="episodeButton"
+                    on:click={() => play(a)}
+                    title={$t(playingId === a.id ? "pause" : "play")}
+                  >
+                    {#if playingId === a.id}<Pause
+                        fill="currentColor"
+                      />{:else}<Play fill="currentColor" />{/if}
+                  </button>
+                {/if}
                 <button
                   title={$t(a.saved ? "unsave" : "bookmark")}
                   class:accent={a.saved}
@@ -626,6 +715,10 @@
                   on:click={() => mark(a, "item")}
                   >{#if a.seen}<Mail />{:else}<Check />{/if}</button
                 >
+                {#if a.link}<button
+                    title={$t("copy")}
+                    on:click={() => copyLink(a.link, message)}><Link2 /></button
+                  >{/if}
               </div>
             </div>
           {/each}
@@ -639,6 +732,19 @@
       </div>
     {/if}
   </main>
+  <Player bind:this={player} bind:playingId />
+  {#if $offer?.download && $dismissed !== $offer.version && view !== "settings" && !modal}
+    <div class="updatePrompt inline" role="status">
+      <button on:click={() => go("settings")}
+        ><Download />{$t("available")} · v{$offer.version}</button
+      >
+      <button
+        title={$t("close")}
+        aria-label={$t("close")}
+        on:click={() => ($dismissed = $offer?.version ?? "")}><X /></button
+      >
+    </div>
+  {/if}
   {#if modal}<Editor
       {lib}
       mode={modal}

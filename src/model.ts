@@ -4,6 +4,9 @@ export type Feed = Category & {
   category: number | null;
   unread: number;
   failed: boolean;
+  failures: number;
+  failure: string;
+  url: string;
   favorite: boolean;
   checked: number;
 };
@@ -20,7 +23,35 @@ export type Article = {
   link: string;
   author: string;
   media: string;
+  audio: boolean;
 };
+export async function copyLink(link: string, message: (s: string) => void) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(link);
+        message("copied");
+        return;
+      } catch {
+        // Some embedded WebViews expose the API but deny writes.
+      }
+    }
+    const field = document.createElement("textarea");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    field.value = link;
+    document.body.appendChild(field);
+    try {
+      field.select();
+      if (!document.execCommand("copy")) throw Error();
+    } finally {
+      field.remove();
+    }
+    message("copied");
+  } catch {
+    message("copyFailed");
+  }
+}
 export type Block = { kind: string; value: string };
 export type Prefs = {
   language: string;
@@ -29,6 +60,7 @@ export type Prefs = {
   minutes: number;
   close: string;
   notify: boolean;
+  auto_updates: boolean;
 };
 export type Library = {
   prefs: Prefs;
@@ -46,6 +78,7 @@ export const empty: Library = {
     minutes: 20,
     close: "ask",
     notify: false,
+    auto_updates: true,
   },
   feeds: [],
   categories: [],

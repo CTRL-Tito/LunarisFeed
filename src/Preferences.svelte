@@ -3,6 +3,7 @@
   import { Download, Upload, Trash2, Check } from "@lucide/svelte";
   import { change, errorKey, type Prefs } from "./model";
   import { t } from "./i18n";
+  import Updates from "./Updates.svelte";
   export let prefs: Prefs;
   export let saved: () => Promise<void>;
   export let transfer: (load: boolean) => void;
@@ -53,6 +54,7 @@
 
 <form class="preferences" on:submit|preventDefault={save}>
   <h1>{$t("settings")}</h1>
+  <Updates bind:automatic={draft.auto_updates} {message} />
   <h2>{$t("general")}</h2>
   <label class="setting"
     >{$t("language")}<select bind:value={draft.language}

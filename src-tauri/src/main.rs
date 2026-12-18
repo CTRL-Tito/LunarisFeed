@@ -1,10 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod audio;
 mod db;
+mod discovery;
 mod feeds;
 mod net;
 mod opml;
 mod reader;
 mod translate;
+mod updates;
 
 use std::{fs, path::PathBuf, time::Duration};
 use tauri::{
@@ -53,6 +56,8 @@ pub struct App {
     sync: Mutex<()>,
     translator: Mutex<()>,
     reset: Notify,
+    updates: updates::Checks,
+    player: audio::Player,
 }
 impl App {
     fn db(&self) -> Result<rusqlite::Connection> {
@@ -110,12 +115,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let exe = std::env::current_exe()?;
-            let portable = cfg!(windows)
-                && exe
-                    .file_stem()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .ends_with("-portable");
+            let portable = updates::Edition::current() == updates::Edition::Portable;
             let dir = if portable {
                 exe.parent().unwrap().join("LunarisData")
             } else {
@@ -143,9 +143,11 @@ fn main() {
                 sync: Mutex::new(()),
                 translator: Mutex::new(()),
                 reset: Notify::new(),
+                updates: updates::Checks::default(),
+                player: audio::Player::default(),
             };
             let c = state.db().map_err(|_| "SQLite")?;
-            c.execute_batch(include_str!("schema.sql"))?;
+            db::initialize(&c)?;
             let prefs = db::Prefs::load(&c).unwrap_or_default();
             app.manage(state);
             let open = MenuItem::with_id(app, "open", "Lunaris Feed", true, None::<&str>)?;
@@ -190,6 +192,9 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<App>().player.stop();
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.emit("closing", ());
@@ -200,11 +205,15 @@ fn main() {
             db::list,
             db::change,
             feeds::sync,
+            audio::play_episode,
+            audio::stop_episode,
             feeds::subscribe,
             reader::read,
             reader::image,
             translate::api_key,
             translate::translate,
+            updates::check_update,
+            updates::build_info,
             opml::opml,
             external,
             finish

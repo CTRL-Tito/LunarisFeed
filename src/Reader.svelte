@@ -10,13 +10,18 @@
     Square,
     LoaderCircle,
     Play,
+    Link2,
+    Pause,
     Minus,
     Plus,
   } from "@lucide/svelte";
-  import { type Article, type Block, errorKey, speak } from "./model";
+  import { type Article, type Block, errorKey, speak, copyLink } from "./model";
   import Photo from "./Photo.svelte";
   import { t, language } from "./i18n";
   export let item: Article;
+  export let play: (a: Article) => void;
+  export let pause: () => void;
+  export let playingId: number;
   export let back: () => void;
   export let mark: (a: Article, s: string) => void;
   export let message: (s: string) => void;
@@ -31,6 +36,7 @@
   $: data = show ? translated.slice(1) : original;
   $: title = show ? translated[0].value : item.title;
   $: lead = item.image && !data.some((b) => b.kind === "img");
+  $: if (playingId) playing = false;
   onMount(() => {
     invoke<[Block[], boolean]>("read", { id: item.id })
       .then((result) => ([original, full] = result))
@@ -59,6 +65,7 @@
     }
   }
   function listen() {
+    pause();
     if (playing) {
       stop();
       return;
@@ -105,8 +112,10 @@
     ><Bookmark fill={item.saved ? "currentColor" : "none"} /></button
   >
   {#if item.link}<button
-      title={$t("external")}
-      on:click={() => external(item.link)}><ExternalLink /></button
+      title={$t("copy")}
+      on:click={() => copyLink(item.link, message)}><Link2 /></button
+    ><button title={$t("external")} on:click={() => external(item.link)}
+      ><ExternalLink /></button
     >{/if}
 </div>
 <article style:font-size={size + "px"}>
@@ -117,13 +126,25 @@
       item.date * 1000,
     ).toLocaleString($language, { dateStyle: "long", timeStyle: "short" })}
   </div>
-  {#if item.media}<button
+  {#if item.audio}
+    <button
+      class="primary listenEpisode"
+      on:click={() => {
+        stop();
+        play(item);
+      }}
+    >
+      {#if playingId === item.id}<Pause />{$t("pause")}{:else}<Play />{$t(
+          "play",
+        )}{/if}
+    </button>
+  {:else if item.media}<button
       class="secondary"
       on:click={() => external(item.media)}><Play />{$t("media")}</button
     >{/if}
   {#if loading}<p class="muted">{$t("reading")}</p>
   {:else}
-    {#if !full}<small>{$t("excerpt")}</small>{/if}
+    {#if !full && !item.audio}<small>{$t("excerpt")}</small>{/if}
     {#if lead}<Photo url={item.image} />{/if}
     {#key show}
       {#each data as block}
@@ -134,7 +155,7 @@
           </p>{/if}
       {/each}
     {/key}
-    {#if !data.length}<p>{$t("emptyArticle")}</p>{/if}
+    {#if !data.length && !item.audio}<p>{$t("emptyArticle")}</p>{/if}
     {#if item.link}<button
         class="secondary"
         on:click={() => external(item.link)}

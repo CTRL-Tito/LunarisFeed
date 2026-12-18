@@ -28,7 +28,7 @@
     notify = target?.notify ?? false,
     favorite = feed?.favorite ?? false,
     category = feed?.category ?? null;
-  let url = preset,
+  let url = feed?.url ?? preset,
     confirm = false,
     busy = false,
     remember = false,
@@ -56,7 +56,7 @@
       } else if (isCat) {
         await change({ type: "category", id, name, notify });
         await done();
-      } else if (!id) {
+      } else if (!id || url.trim() !== feed?.url) {
         const sub = {
           name,
           notify,
@@ -66,7 +66,10 @@
             ? url.trim()
             : "https://" + url.trim(),
         };
-        const next = await invoke<number>("subscribe", { sub });
+        const next = await invoke<number>("subscribe", {
+          sub,
+          edit: id || null,
+        });
         await done(next);
       } else {
         await change({ type: "feed", id, name, notify, favorite, category });
@@ -114,13 +117,26 @@
     <form on:submit|preventDefault={save}>
       {#if confirm}<p>{$t(isCat ? "removeCategory" : "removeFeed")}</p>
       {:else}
-        {#if !isCat && !id}<label class="field"
+        {#if !isCat}
+          {#if feed?.failed}
+            <div class="failure" role="status">
+              <strong>{$t("failed")} · {feed.failures}×</strong>
+              <p>{$t(feed.failure || "network")}</p>
+              {#if feed.checked}<small
+                  >{$t("lastSuccess")}
+                  {new Date(feed.checked * 1000).toLocaleString(
+                    lib.prefs.language,
+                  )}</small
+                >{/if}
+            </div>
+          {/if}
+          <label class="field"
             >{$t("url")}<input
               required
-              placeholder="https://example.com/rss"
+              placeholder="site.com.br"
               maxlength="4096"
               bind:value={url}
-            /></label
+            /><small>{$t("discoveryHint")}</small></label
           >{/if}
         <label class="field"
           >{$t("name")}<input

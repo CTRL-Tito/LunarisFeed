@@ -212,10 +212,29 @@ header button:hover {
   margin-left: 4px;
   font-weight: 420;
 }
-.brand svg {
+.brand i {
   width: 27px;
+  height: 27px;
+  flex-shrink: 0;
   margin: -5px 10px 0 0;
-  fill: var(--accent);
+  background: url("../artwork/lunaris_bar_light.png?no-inline") center/contain no-repeat;
+}
+.dark .brand i {
+  background-image: url("../artwork/lunaris_bar_dark.png?no-inline");
+}
+.updatePrompt {
+  position: fixed;
+  right: 24px;
+  bottom: 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 6px;
+  z-index: 3;
+}
+.updatePrompt button:first-child {
+  color: var(--em);
 }
 .brand * {
   pointer-events: none;
@@ -346,6 +365,81 @@ h3 {
   flex: 1;
   overflow-y: auto;
 }
+.tree [data-move] {
+  cursor: grab;
+}
+.moving,
+.moving button {
+  cursor: grabbing;
+}
+.drag-source {
+  opacity: 0.45;
+}
+.drag-label {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  pointer-events: none;
+  max-width: var(--bar);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  padding: 6px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  color: var(--em);
+  background: var(--surface);
+}
+.categoryGroup {
+  display: flow-root;
+  position: relative;
+}
+.drop-before::before,
+.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.drop-before::before {
+  top: 0;
+}
+.drop-after::after {
+  bottom: 0;
+}
+.unassign {
+  display: none;
+}
+.can-unassign .unassign {
+  position: absolute;
+  inset: 10px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--em);
+  background: var(--surface);
+  border: 1px dashed var(--accent);
+  border-radius: 5px;
+  z-index: 1;
+}
+.categoryGroup.drop-into > .tree:first-child,
+.can-unassign .unassign.drop-into {
+  background: var(--active);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  color: var(--em);
+}
+.categoryGroup.drop-into {
+  border-radius: 5px;
+  box-shadow: inset 2px 0 var(--accent);
+}
 .create {
   font-size: 13px;
   color: var(--faint);
@@ -395,7 +489,41 @@ h3 {
 .tree:hover button:last-child {
   opacity: 1;
 }
+.tree button.broken:last-child:not(.name),
+.tree button.broken svg {
+  opacity: 1;
+  color: var(--em);
+}
+.failure {
+  border-left: 2px solid var(--accent);
+  padding: 8px 12px;
+  background: var(--bg);
+  margin-bottom: 15px;
+  font-size: 13px;
+}
+.failure p {
+  margin: 5px 0;
+}
+.episodeButton {
+  background: var(--active);
+  color: var(--em);
+}
+.episodeButton:hover {
+  color: var(--on);
+  background: var(--accent);
+}
+article .listenEpisode {
+  margin-bottom: 16px;
+}
+.shell:has(.player) .updatePrompt,
+.shell:has(.player) .notice {
+  bottom: 88px;
+}
+.readerTools {
+  flex-wrap: wrap;
+}
 .foot {
+  position: relative;
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }

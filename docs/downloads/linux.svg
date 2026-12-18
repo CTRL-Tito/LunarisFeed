@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="165" height="36" viewBox="0 0 165 36" role="img" aria-label="Linux AppImage">
+  <rect x=".5" y=".5" width="164" height="35" rx="6" fill="#26233A" stroke="#605675"/>
+  <path d="M19 10v11m-5-5 5 5 5-5m-12 5v4h14v-4" fill="none" stroke="#EBBCBA" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/>
+  <text x="36" y="23" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#FFFFFF" font-weight="600">Linux<tspan fill="#EBBCBA" font-weight="400"> · AppImage</tspan></text>
+</svg>

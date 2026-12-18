@@ -1,6 +1,7 @@
 {
   "name": "lunaris-feed",
-  "version": "0.1.0",
+  "version": "0.4.1",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +9,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "build": "npm run check && vite build",
     "tauri": "tauri",
+    "icons": "tauri icon artwork/lunaris_icon.png",
     "format": "prettier --plugin prettier-plugin-svelte --write src"
   },
   "dependencies": {

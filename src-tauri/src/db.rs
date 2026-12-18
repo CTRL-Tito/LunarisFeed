@@ -4,6 +4,27 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::State;
 
+pub fn initialize(c: &Connection) -> rusqlite::Result<()> {
+    c.execute_batch(include_str!("schema.sql"))?;
+    let tx = c.unchecked_transaction()?;
+    if !tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('feeds') WHERE name='failure')",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        tx.execute_batch("ALTER TABLE feeds ADD COLUMN failure TEXT NOT NULL DEFAULT ''")?;
+    }
+    if !tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('articles') WHERE name='audio')",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        tx.execute_batch("ALTER TABLE articles ADD COLUMN audio TEXT NOT NULL DEFAULT '';
+           UPDATE feeds SET etag='',modified='' WHERE id IN (SELECT feed FROM articles WHERE media!='')")?;
+    }
+    tx.commit()
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Prefs {
     pub minutes: u32,
@@ -12,6 +33,11 @@ pub struct Prefs {
     pub close: String,
     pub dark: bool,
     pub notify: bool,
+    #[serde(default = "enabled")]
+    pub auto_updates: bool,
+}
+fn enabled() -> bool {
+    true
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -22,6 +48,7 @@ impl Default for Prefs {
             close: "ask".into(),
             dark: false,
             notify: false,
+            auto_updates: true,
         }
     }
 }
@@ -67,7 +94,7 @@ pub fn overview(state: State<App>) -> Result<Value> {
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut stmt = c.prepare(
         "SELECT id,name,category,notify,favorite,checked,failed,
-                (SELECT count(*) FROM articles WHERE feed=f.id AND seen=0)
+                (SELECT count(*) FROM articles WHERE feed=f.id AND seen=0),url,failure
          FROM feeds f ORDER BY name COLLATE NOCASE",
     )?;
     let feeds = stmt
@@ -79,7 +106,10 @@ pub fn overview(state: State<App>) -> Result<Value> {
                 "notify": r.get::<_,bool>(3)?,
                 "favorite": r.get::<_,bool>(4)?,
                 "checked": r.get::<_,i64>(5)?,
-                "failed": r.get::<_,bool>(6)?,
+                "failed": r.get::<_,i64>(6)? >= 2 || matches!(r.get::<_,String>(9)?.as_str(),"gone"|"notfound"),
+                "failures": r.get::<_,i64>(6)?,
+                "url":r.get::<_,String>(8)?,
+                "failure":r.get::<_,String>(9)?,
                 "unread": r.get::<_,i64>(7)?
             }))
         })?
@@ -118,6 +148,7 @@ pub struct Row {
     link: String,
     author: String,
     media: String,
+    audio: bool,
 }
 
 #[tauri::command(async)]
@@ -126,7 +157,7 @@ pub fn list(state: State<App>, filter: Filter) -> Result<Vec<Row>> {
 }
 fn query(c: &Connection, filter: Filter) -> Result<Vec<Row>> {
     let mut sql = String::from(
-        "SELECT a.id,title,f.name,date,snippet,image,seen,saved,f.favorite,link,author,media
+        "SELECT a.id,title,f.name,date,snippet,image,seen,saved,f.favorite,link,author,media,audio
          FROM articles a JOIN feeds f ON f.id=a.feed WHERE 1",
     );
     let mut values: Vec<rusqlite::types::Value> = vec![];
@@ -161,6 +192,8 @@ fn query(c: &Connection, filter: Filter) -> Result<Vec<Row>> {
     values.push((filter.offset as i64).into());
     let mut stmt = c.prepare(&sql)?;
     let rows = stmt.query_map(rusqlite::params_from_iter(values), |r| {
+        let media: String = r.get(11)?;
+        let audio = !r.get::<_, String>(12)?.is_empty() || crate::audio::mime(&media, "").is_some();
         Ok(Row {
             id: r.get(0)?,
             title: r.get(1)?,
@@ -171,9 +204,11 @@ fn query(c: &Connection, filter: Filter) -> Result<Vec<Row>> {
             seen: r.get(6)?,
             saved: r.get(7)?,
             favorite: r.get(8)?,
-            link: r.get(9)?,
+            link: crate::net::article_link(&r.get::<_, String>(9)?),
             author: r.get(10)?,
-            media: r.get(11)?,
+            // Playback only needs the article ID. Keep signed audio URLs in Rust.
+            media: if audio { String::new() } else { media },
+            audio,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -193,6 +228,14 @@ pub enum Change {
     Move {
         id: i64,
         up: bool,
+    },
+    Reorder {
+        id: i64,
+        target: i64,
+    },
+    MoveFeed {
+        id: i64,
+        category: Option<i64>,
     },
     Feed {
         id: i64,
@@ -268,6 +311,36 @@ fn apply_change(conn: &mut Connection, action: Change) -> Result<bool> {
             )?;
             if let Some(next) = other {
                 c.execute("UPDATE categories SET position=CASE position WHEN ?1 THEN ?2 ELSE ?1 END WHERE position IN (?1,?2)",[pos,next])?;
+            }
+        }
+        Change::Reorder { id, target } => {
+            // Move to the target's slot, shifting only the intervening categories.
+            let (from, to): (i64, i64) = c
+                .query_row(
+                    "SELECT a.position, b.position FROM categories a, categories b
+                 WHERE a.id=? AND b.id=?",
+                    [id, target],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .ok_or("invalid")?;
+            if from != to {
+                let shift = if from < to { -1 } else { 1 };
+                c.execute(
+                    "UPDATE categories SET position=CASE WHEN id=? THEN ? ELSE position+? END
+                     WHERE position BETWEEN ? AND ?",
+                    params![id, to, shift, from.min(to), from.max(to)],
+                )?;
+            }
+        }
+        Change::MoveFeed { id, category } => {
+            if c.execute(
+                "UPDATE feeds SET category=?1 WHERE id=?2 AND
+                 (?1 IS NULL OR EXISTS (SELECT 1 FROM categories WHERE id=?1))",
+                params![category, id],
+            )? == 0
+            {
+                return Err("invalid".into());
             }
         }
         Change::Feed {
@@ -373,6 +446,70 @@ fn moving_and_removing_categories_preserves_subscriptions() {
     assert_eq!(category, None);
 }
 #[test]
+fn drag_category_in_both_directions_across_gaps() {
+    let mut c = Connection::open_in_memory().unwrap();
+    initialize(&c).unwrap();
+    c.execute_batch(
+        "INSERT INTO categories(name,position) VALUES ('A',1),('B',3),('C',4),('D',8);
+        INSERT INTO feeds(name,url,category) VALUES('feed','url',1)",
+    )
+    .unwrap();
+    let order = |c: &Connection| {
+        c.query_row(
+            "SELECT group_concat(name,'') FROM (SELECT name FROM categories ORDER BY position)",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    assert!(!apply_change(&mut c, Change::Reorder { id: 1, target: 4 }).unwrap());
+    assert_eq!(order(&c), "BCDA");
+    apply_change(&mut c, Change::Reorder { id: 4, target: 2 }).unwrap();
+    assert_eq!(order(&c), "DBCA");
+    assert!(apply_change(&mut c, Change::Reorder { id: 1, target: 0 }).is_err());
+    assert_eq!(order(&c), "DBCA");
+    assert_eq!(
+        c.query_row("SELECT category FROM feeds", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn drag_feed_in_between_and_out_of_categories() {
+    let mut c = Connection::open_in_memory().unwrap();
+    initialize(&c).unwrap();
+    c.execute_batch(
+        "PRAGMA foreign_keys=ON;
+        INSERT INTO categories(name,position) VALUES ('A',1),('B',2);
+        INSERT INTO feeds(name,url,notify,favorite,etag) VALUES('feed','url',1,1,'tag');
+        INSERT INTO articles(feed,guid,title,link,date,author,image,media,snippet,blocks,seen,saved)
+        VALUES(1,'item','Title','',0,'','','','','[]',1,1)",
+    )
+    .unwrap();
+    for category in [Some(1), Some(2), None] {
+        assert!(!apply_change(&mut c, Change::MoveFeed { id: 1, category }).unwrap());
+        assert!(apply_change(
+            &mut c,
+            Change::MoveFeed {
+                id: 1,
+                category: Some(99)
+            }
+        )
+        .is_err());
+        let saved = c
+            .query_row(
+                "SELECT category FROM feeds JOIN articles ON feeds.id=articles.feed
+            WHERE favorite AND notify AND etag='tag' AND seen AND saved",
+                [],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .unwrap();
+        assert_eq!(saved, category);
+    }
+}
+
+#[test]
 fn pagination_and_search() {
     let c = Connection::open_in_memory().unwrap();
     c.execute_batch(include_str!("schema.sql")).unwrap();
@@ -380,7 +517,7 @@ fn pagination_and_search() {
         .unwrap();
     for i in 1..=65 {
         c.execute(
-            "INSERT INTO articles VALUES(?,1,?,'Ciência','','1','','','','','[]',0,0,0)",
+            "INSERT INTO articles VALUES(?,1,?,'Ciência','','1','','','','','[]',0,0,0,'')",
             [i, i],
         )
         .unwrap();

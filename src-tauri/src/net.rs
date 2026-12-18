@@ -50,6 +50,55 @@ pub fn url(s: &str) -> Result<Url> {
     Ok(u)
 }
 
+// Keep the original escaping, duplicate keys, order and fragment intact. Only
+// article URLs pass through here; feed credentials and audio signatures do not.
+pub fn article_link(input: &str) -> String {
+    let Some((base, rest)) = input.split_once('?') else {
+        return input.to_owned();
+    };
+    if base.contains('#') {
+        return input.to_owned();
+    }
+    let (query, fragment) = rest.split_at(rest.find('#').unwrap_or(rest.len()));
+    let keep: Vec<_> = query
+        .split('&')
+        .filter(|pair| {
+            let raw = pair.split('=').next().unwrap_or_default();
+            let key = url::form_urlencoded::parse(raw.as_bytes())
+                .next()
+                .map(|(name, _)| name.to_ascii_lowercase())
+                .unwrap_or_default();
+            !key.starts_with("utm_")
+                && !matches!(
+                    key.as_str(),
+                    "fbclid"
+                        | "gclid"
+                        | "dclid"
+                        | "msclkid"
+                        | "gbraid"
+                        | "wbraid"
+                        | "ttclid"
+                        | "twclid"
+                        | "mc_cid"
+                        | "mc_eid"
+                        | "igshid"
+                        | "igsh"
+                        | "yclid"
+                        | "srsltid"
+                        | "_ga"
+                        | "_gl"
+                        | "mkt_tok"
+                        | "vero_id"
+                )
+        })
+        .collect();
+    if keep.is_empty() {
+        format!("{base}{fragment}")
+    } else {
+        format!("{base}?{}{fragment}", keep.join("&"))
+    }
+}
+
 // Filter the exact addresses used by the connector, including after redirects.
 struct Internet;
 impl Resolve for Internet {
@@ -68,30 +117,66 @@ pub fn client() -> Client {
         .no_proxy()
         .dns_resolver(Arc::new(Internet))
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent("LunarisFeed/0.1 (RSS Reader)")
+        .user_agent(concat!(
+            "LunarisFeed/",
+            env!("CARGO_PKG_VERSION"),
+            " (RSS Reader)"
+        ))
         .connect_timeout(Duration::from_secs(6))
-        .timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(20))
         .pool_idle_timeout(Duration::from_secs(12))
         .pool_max_idle_per_host(1)
         .build()
         .unwrap()
 }
 pub async fn get(client: &Client, s: &str, etag: &str, modified: &str) -> Result<Response> {
+    request(client, s, etag, modified, None).await
+}
+
+fn conditional(
+    mut req: reqwest::RequestBuilder,
+    etag: &str,
+    modified: &str,
+) -> reqwest::RequestBuilder {
+    if !etag.is_empty() {
+        req = req.header(IF_NONE_MATCH, etag)
+    }
+    if !modified.is_empty() {
+        req = req.header(IF_MODIFIED_SINCE, modified)
+    }
+    req
+}
+
+pub async fn request(
+    client: &Client,
+    s: &str,
+    etag: &str,
+    modified: &str,
+    audio_range: Option<&str>,
+) -> Result<Response> {
     let mut current = url(s)?;
     for _ in 0..6 {
         let mut req = client.get(current.clone());
-        if !etag.is_empty() {
-            req = req.header(IF_NONE_MATCH, etag)
+        if let Some(range) = audio_range {
+            req = req.header(ACCEPT_ENCODING, "identity");
+            if !range.is_empty() {
+                req = req.header(RANGE, range)
+            }
+        } else {
+            req = conditional(req, etag, modified).timeout(Duration::from_secs(20));
         }
-        if !modified.is_empty() {
-            req = req.header(IF_MODIFIED_SINCE, modified)
-        }
-        let res = req.send().await.map_err(|_| "network")?;
+        let res = req.send().await.map_err(network_error)?;
         if res.status().as_u16() == 304 || res.status().is_success() {
             return Ok(res);
         }
         if !res.status().is_redirection() {
-            return Err("network".into());
+            return Err(match res.status().as_u16() {
+                404 => "notfound",
+                410 => "gone",
+                408 | 504 => "timeout",
+                _ => "network",
+            }
+            .into());
         }
         let location = header(&res, LOCATION);
         let next = current.join(&location).map_err(|_| "invalid")?;
@@ -101,6 +186,13 @@ pub async fn get(client: &Client, s: &str, etag: &str, modified: &str) -> Result
         current = url(next.as_str())?;
     }
     Err("network".into())
+}
+pub fn network_error(e: reqwest::Error) -> crate::Error {
+    if e.is_timeout() {
+        "timeout".into()
+    } else {
+        "network".into()
+    }
 }
 pub fn header(r: &Response, name: HeaderName) -> String {
     r.headers()
@@ -114,13 +206,49 @@ pub async fn bytes(mut r: Response, max: usize) -> Result<Vec<u8>> {
         return Err("large".into());
     }
     let mut data = Vec::new();
-    while let Some(chunk) = r.chunk().await.map_err(|_| "network")? {
+    while let Some(chunk) = r.chunk().await.map_err(network_error)? {
         if data.len() + chunk.len() > max {
             return Err("large".into());
         }
         data.extend_from_slice(&chunk);
     }
     Ok(data)
+}
+#[test]
+fn keeps_article_parameters_and_anchor() {
+    assert_eq!(
+        article_link("https://news.org/post?uTm_source=a&x=uno%20dos&fbclid=b&x=2&gclid=0#p"),
+        "https://news.org/post?x=uno%20dos&x=2#p"
+    );
+    assert_eq!(
+        article_link("https://news.org/?utm_medium=a#intro"),
+        "https://news.org/#intro"
+    );
+    assert_eq!(
+        article_link("https://news.org/#intro?fbclid=1"),
+        "https://news.org/#intro?fbclid=1"
+    );
+}
+#[test]
+fn sends_only_known_cache_validators() {
+    let c = client();
+    let req = conditional(
+        c.get("https://example.org"),
+        "W/\"123\"",
+        "Tue, 01 Dec 2026 00:00:00 GMT",
+    )
+    .build()
+    .unwrap();
+    assert_eq!(req.headers()[IF_NONE_MATCH], "W/\"123\"");
+    assert_eq!(
+        req.headers()[IF_MODIFIED_SINCE],
+        "Tue, 01 Dec 2026 00:00:00 GMT"
+    );
+    assert!(conditional(c.get("https://example.org"), "", "")
+        .build()
+        .unwrap()
+        .headers()
+        .is_empty());
 }
 
 #[test]
