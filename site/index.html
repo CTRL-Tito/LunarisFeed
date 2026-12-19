@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Lunaris Feed</title>
+    <meta
+      name="description"
+      content="Leitor de RSS e podcasts para Windows e Linux."
+    />
+    <link rel="icon" href="lunaris_icon.png" />
+    <script>
+      try {
+        const mode = localStorage.getItem("lunaris-theme");
+        document.documentElement.dataset.theme =
+          mode ||
+          (matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light");
+      } catch {}
+    </script>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+    <script defer src="landscape.js"></script>
+  </head>
+  <body id="top">
+    <svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="globe" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+        <path d="M2 12h20" />
+      </symbol>
+      <symbol id="chevron-down" viewBox="0 0 24 24">
+        <path d="m6 9 6 6 6-6" />
+      </symbol>
+      <symbol id="moon" viewBox="0 0 24 24">
+        <path
+          d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+        />
+      </symbol>
+      <symbol id="sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2" />
+        <path d="M12 20v2" />
+        <path d="m4.93 4.93 1.41 1.41" />
+        <path d="m17.66 17.66 1.41 1.41" />
+        <path d="M2 12h2" />
+        <path d="M20 12h2" />
+        <path d="m6.34 17.66-1.41 1.41" />
+        <path d="m19.07 4.93-1.41 1.41" />
+      </symbol>
+      <symbol id="download" viewBox="0 0 24 24">
+        <path d="M12 15V3" />
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        <path d="m7 10 5 5 5-5" />
+      </symbol>
+      <symbol id="arrow-up-right" viewBox="0 0 24 24">
+        <path d="M7 7h10v10" />
+        <path d="M7 17 17 7" />
+      </symbol>
+      <symbol id="feather" viewBox="0 0 24 24">
+        <path
+          d="M12.67 19a2 2 0 0 0 1.416-.588l6.154-6.172a6 6 0 0 0-8.49-8.49L5.586 9.914A2 2 0 0 0 5 11.328V18a1 1 0 0 0 1 1z"
+        />
+        <path d="M16 8 2 22" />
+        <path d="M17.5 15H9" />
+      </symbol>
+      <symbol id="book-open" viewBox="0 0 24 24">
+        <path d="M12 7v14" />
+        <path
+          d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"
+        />
+      </symbol>
+      <symbol id="headphones" viewBox="0 0 24 24">
+        <path
+          d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"
+        />
+      </symbol>
+      <symbol id="hard-drive" viewBox="0 0 24 24">
+        <path d="M10 16h.01" />
+        <path
+          d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"
+        />
+        <path d="M21.946 12.013H2.054" />
+        <path d="M6 16h.01" />
+      </symbol>
+      <symbol id="maximize-2" viewBox="0 0 24 24">
+        <path d="M15 3h6v6" />
+        <path d="m21 3-7 7" />
+        <path d="m3 21 7-7" />
+        <path d="M9 21H3v-6" />
+      </symbol>
+      <symbol id="x" viewBox="0 0 24 24">
+        <path d="M18 6 6 18" />
+        <path d="m6 6 12 12" />
+      </symbol>
+      <symbol id="arrow-up" viewBox="0 0 24 24">
+        <path d="m5 12 7-7 7 7" />
+        <path d="M12 19V5" />
+      </symbol>
+    </svg>
+
+    <header>
+      <div class="wrap">
+        <a class="brand" href="#top"
+          ><img class="logo" alt="" width="34" height="34" /><strong
+            >Lunaris</strong
+          >&nbsp;<span>Feed</span></a
+        >
+        <nav>
+          <a href="#features" data-text="features"></a
+          ><a href="#project" data-text="project"></a
+          ><a href="https://github.com/CTRL-Tito/LunarisFeed"
+            >GitHub <svg aria-hidden="true"><use href="#arrow-up-right" /></svg
+          ></a>
+        </nav>
+        <div class="controls">
+          <label
+            ><svg aria-hidden="true"><use href="#globe" /></svg
+            ><select data-label="language">
+              <option value="pt-BR" lang="pt-BR">PT-BR</option>
+              <option value="en" lang="en">EN</option>
+              <option value="es" lang="es">ES</option></select
+            ><svg aria-hidden="true"><use href="#chevron-down" /></svg
+          ></label>
+          <button id="theme" data-label="dark">
+            <svg aria-hidden="true"><use href="#moon" /></svg
+            ><svg aria-hidden="true"><use href="#sun" /></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <div class="copy">
+          <h1>
+            <span data-text="title"></span> <em data-text="emphasis"></em>
+          </h1>
+          <p data-text="intro"></p>
+          <div class="downloads">
+            <a
+              href="https://github.com/CTRL-Tito/LunarisFeed/releases/latest/download/LunarisFeed-setup.exe"
+              ><svg aria-hidden="true"><use href="#download" /></svg
+              ><span data-text="windows"></span
+            ></a>
+            <a
+              href="https://github.com/CTRL-Tito/LunarisFeed/releases/latest/download/LunarisFeed.AppImage"
+              ><svg aria-hidden="true"><use href="#download" /></svg
+              ><span data-text="linux"></span
+            ></a>
+          </div>
+          <div class="more">
+            <a
+              href="https://github.com/CTRL-Tito/LunarisFeed/releases/latest/download/LunarisFeed-portable.exe"
+              data-text="portable"
+            ></a
+            ><span>·</span
+            ><a href="https://github.com/CTRL-Tito/LunarisFeed/releases"
+              ><span data-text="versions"></span
+              ><svg aria-hidden="true"><use href="#arrow-up-right" /></svg
+            ></a>
+          </div>
+        </div>
+        <div class="stage">
+          <canvas aria-hidden="true"></canvas>
+          <button class="preview" data-label="preview">
+            <img class="capture" width="1200" height="820" alt="" /><svg
+              aria-hidden="true"
+            >
+              <use href="#maximize-2" />
+            </svg>
+          </button>
+        </div>
+      </section>
+      <section class="wrap" id="features">
+        <h2 data-text="heading"></h2>
+        <div class="grid">
+          <article>
+            <svg aria-hidden="true"><use href="#feather" /></svg>
+            <h3 data-text="low"></h3>
+            <p data-text="lowText"></p>
+          </article>
+          <article>
+            <svg aria-hidden="true"><use href="#book-open" /></svg>
+            <h3 data-text="read"></h3>
+            <p data-text="readText"></p>
+          </article>
+          <article>
+            <svg aria-hidden="true"><use href="#headphones" /></svg>
+            <h3 data-text="listen"></h3>
+            <p data-text="listenText"></p>
+          </article>
+          <article>
+            <svg aria-hidden="true"><use href="#hard-drive" /></svg>
+            <h3 data-text="local"></h3>
+            <p data-text="localText"></p>
+          </article>
+        </div>
+      </section>
+      <section id="project" class="wrap">
+        <h2 data-text="letter"></h2>
+        <div>
+          <p data-text="note"></p>
+          <p data-text="updates"></p>
+          <a href="https://github.com/CTRL-Tito/LunarisFeed/issues"
+            ><span data-text="feedback"></span
+            ><svg aria-hidden="true"><use href="#arrow-up-right" /></svg
+          ></a>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <strong>Lunaris Feed</strong
+      ><a href="https://github.com/CTRL-Tito/LunarisFeed"
+        >GitHub <svg aria-hidden="true"><use href="#arrow-up-right" /></svg></a
+      ><a href="#top"
+        ><span data-text="top"></span
+        ><svg aria-hidden="true"><use href="#arrow-up" /></svg
+      ></a>
+    </footer>
+    <dialog data-label="preview">
+      <button data-label="close">
+        <svg aria-hidden="true"><use href="#x" /></svg></button
+      ><img class="capture" alt="" />
+    </dialog>
+  </body>
+</html>
