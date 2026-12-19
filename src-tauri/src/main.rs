@@ -8,6 +8,7 @@ mod opml;
 mod reader;
 mod translate;
 mod updates;
+mod webview;
 
 use std::{fs, path::PathBuf, time::Duration};
 use tauri::{
@@ -111,6 +112,7 @@ fn finish(app: AppHandle, hide: bool) -> Result<()> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(webview::desktop())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {

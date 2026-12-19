@@ -214,6 +214,18 @@ const words: Record<string, string[]> = {
     "El servidor tardó en responder.",
   ],
   copy: ["Copiar link", "Copy link", "Copiar enlace"],
+  share: ["Compartilhar", "Share", "Compartir"],
+  shareCopy: [
+    "Copiar link para compartilhar",
+    "Copy link to share",
+    "Copiar enlace para compartir",
+  ],
+  removeInterest: [
+    "Remover de Meus interesses",
+    "Remove from My interests",
+    "Quitar de Mis intereses",
+  ],
+  actions: ["Ações", "Actions", "Acciones"],
   copied: ["Link copiado", "Link copied", "Enlace copiado"],
   copyFailed: [
     "Não foi possível copiar o link.",

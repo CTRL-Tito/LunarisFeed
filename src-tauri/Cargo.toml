@@ -1,6 +1,6 @@
 [package]
 name = "lunaris-feed"
-version = "0.4.1"
+version = "0.4.2"
 license = "MIT"
 edition = "2021"
 rust-version = "1.91"
@@ -37,9 +37,12 @@ imagesize = "0.14"
 encoding_rs = "0.8"
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
 keyring = {version="3", features= ["windows-native"] }
 
 [target.'cfg(target_os="linux")'.dependencies]
+webkit2gtk = { version = "3", features = ["v2_40"] }
 keyring = {version="3", features= ["sync-secret-service", "crypto-rust"] }
 
 [profile.release]

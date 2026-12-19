@@ -25,6 +25,21 @@ export type Article = {
   media: string;
   audio: boolean;
 };
+export async function shareArticle(
+  article: Article,
+  message: (s: string) => void,
+) {
+  if (!article.link) return;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: article.title, url: article.link });
+      return;
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+    }
+  }
+  await copyLink(article.link, message);
+}
 export async function copyLink(link: string, message: (s: string) => void) {
   try {
     if (navigator.clipboard?.writeText) {

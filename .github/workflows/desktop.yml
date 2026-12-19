@@ -50,3 +50,40 @@ jobs:
           path: |
             release/*.exe
             release/*.AppImage
+  publish:
+    name: Publicar release
+    needs: desktop
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Baixar arquivos compilados
+        uses: actions/download-artifact@v8
+        with:
+          pattern: Lunaris-Feed-*
+          path: release
+          merge-multiple: true
+
+      - name: Publicar no GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              release/LunarisFeed-setup.exe \
+              release/LunarisFeed-portable.exe \
+              release/LunarisFeed.AppImage
+          else
+            gh release create "$TAG" \
+              release/LunarisFeed-setup.exe \
+              release/LunarisFeed-portable.exe \
+              release/LunarisFeed.AppImage \
+              --verify-tag \
+              --title "Lunaris Feed $TAG" \
+              --generate-notes
+          fi

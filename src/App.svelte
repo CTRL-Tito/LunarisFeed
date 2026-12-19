@@ -39,16 +39,25 @@
     Pause,
     Link2,
     AudioLines,
+    ArrowLeft,
+    Share2,
+    Pencil,
+    ExternalLink,
   } from "@lucide/svelte";
   import {
     type Library,
     type Article,
+    type Feed,
     change,
     empty,
     errorKey,
     copyLink,
+    shareArticle,
   } from "./model";
   import Player from "./Player.svelte";
+  import ContextMenu, { type MenuAction } from "./ContextMenu.svelte";
+  import { shortcut } from "./shortcuts";
+  let menu: ContextMenu;
   import { sidebarDrag, type SidebarMove } from "./sidebarDrag";
   let player: Player;
   let playingId = 0;
@@ -266,6 +275,7 @@
     }
   }
   function edit(mode: string, n = 0, url = "") {
+    menu.dismiss();
     modal = mode;
     editId = n;
     preset = url;
@@ -340,18 +350,110 @@
     else
       void invoke("finish", { hide: lib.prefs.close === "hide" }).catch(fail);
   }
+  async function favoriteFeed(feed: Feed) {
+    try {
+      const { id, name, category, notify, favorite } = feed;
+      await change({
+        type: "feed",
+        id,
+        name,
+        category,
+        notify,
+        favorite: !favorite,
+      });
+      await info();
+      if (!item && view !== "settings") await load();
+    } catch (error) {
+      fail(error);
+    }
+  }
+  function context(e: MouseEvent) {
+    menu.dismiss();
+    if (
+      modal ||
+      !(e.target instanceof Element) ||
+      e.target.closest("input,textarea,select,[role=menu]")
+    )
+      return;
+    const entries: MenuAction[] = [];
+    const row = e.target.closest<HTMLElement>("[data-article]");
+    const a = row
+      ? articles.find((a) => a.id === Number(row.dataset.article))
+      : e.target.closest("main")
+        ? item
+        : null;
+    const tree = e.target.closest<HTMLElement>(".tree");
+    if (a) {
+      if (item) entries.push({ label: "back", icon: ArrowLeft, run: back });
+      entries.push({
+        label: a.saved ? "unsave" : "bookmark",
+        icon: Bookmark,
+        run: () => mark(a, "saved"),
+      });
+      entries.push({
+        label: a.seen ? "unreadOne" : "read",
+        icon: a.seen ? Mail : Check,
+        run: () => mark(a, "item"),
+      });
+      if (a.link) {
+        entries.push({
+          label: typeof navigator.share === "function" ? "share" : "shareCopy",
+          icon: Share2,
+          run: () => shareArticle(a, message),
+        });
+        entries.push({
+          label: "external",
+          icon: ExternalLink,
+          run: () => invoke("external", { url: a.link }).catch(fail),
+        });
+      }
+    } else if (tree) {
+      const feedId = Number(
+        tree.querySelector<HTMLElement>("[data-feed]")?.dataset.feed,
+      );
+      const feed = lib.feeds.find((f) => f.id === feedId);
+      const group = Number(
+        tree.closest<HTMLElement>("[data-group]")?.dataset.group,
+      );
+      if (feed) {
+        entries.push({
+          label: feed.favorite ? "removeInterest" : "favorite",
+          icon: Star,
+          run: () => favoriteFeed(feed),
+        });
+        entries.push({
+          label: "editFeed",
+          icon: Pencil,
+          run: () => edit("feed", feed.id),
+        });
+      } else if (group) {
+        entries.push({
+          label: "editCategory",
+          icon: Pencil,
+          run: () => edit("category", group),
+        });
+      }
+    }
+    if (entries.length) void menu.show(e, entries);
+  }
   function keys(e: KeyboardEvent) {
-    if (modal) return;
-    if (e.ctrlKey && e.key.toLowerCase() === "k") {
-      e.preventDefault();
+    if (e.defaultPrevented || e.isComposing || e.getModifierState("AltGraph"))
+      return;
+    if (menu.handleKey(e)) return;
+    const editing =
+      e.target instanceof HTMLElement &&
+      (e.target.matches("input,textarea,select") || e.target.isContentEditable);
+    const selected = e.ctrlKey && window.getSelection()?.isCollapsed === false;
+    const action = shortcut(e, editing, selected);
+    if (action === "pass" || (action === "escape" && modal)) return;
+    e.preventDefault();
+    if (modal || e.repeat) return;
+    if (action === "search") {
       input.focus();
       input.select();
     }
-    if (e.ctrlKey && e.key.toLowerCase() === "r") {
-      e.preventDefault();
-      void sync();
-    }
-    if (e.key === "Escape") {
+    if (action === "refresh" && !busy) void sync();
+    if (action === "escape") {
       if (item) void back();
       else if (query || view === "settings") go("home");
     }
@@ -381,8 +483,9 @@
   });
 </script>
 
-<svelte:window on:keydown={keys} />
+<svelte:window on:keydown={keys} on:contextmenu={context} />
 <div class="shell" class:dark class:compact>
+  <ContextMenu bind:this={menu} />
   <header>
     <div class="brand" data-tauri-drag-region>
       <i aria-hidden="true"></i>Lunaris<span>Feed</span>
@@ -672,6 +775,7 @@
             {#if home && featured && i === 1}<h3>{$t("latest")}</h3>{/if}
             <div
               class="story"
+              data-article={a.id}
               class:feature={a.id === featured?.id}
               class:seen={a.seen}
             >
